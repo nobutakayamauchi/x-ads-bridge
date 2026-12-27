@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from fastapi import HTTPException
+
 import funnel_service
 
 
@@ -141,6 +143,48 @@ class FunnelTelemetryTests(unittest.TestCase):
         self.assertNotIn(owner_session, str(result))
         self.assertNotIn("device_hash", str(result))
 
+    def test_catalog_navigation_is_separate_from_consultation_and_purchase(self):
+        names = ("next_product_click_view", "next_product_click")
+        for name in names:
+            event = self._event(event_id=f"catalog-{name}", event=name, device_id="device-customer-0001")
+            event.product = "axis"
+            event.path = "/sales-catalog/products/axis/sales.html"
+            self.assertTrue(funnel_service._insert_event(event))
+            self.assertFalse(funnel_service._insert_event(event))
+
+        summary = funnel_service._query_summary("axis", 0, 4_000_000_000)
+        self.assertEqual(set(summary["events"]), set(names))
+        for name in names:
+            self.assertEqual(summary["events"][name]["audited_events"], 1)
+        self.assertEqual(summary["derived"]["consult_click_unique"], 0)
+        self.assertEqual(summary["derived"]["purchase_click_unique"], 0)
+        self.assertEqual(funnel_service._query_join_keys("axis", 0, 4_000_000_000)["join_key_count"], 0)
+
+    def test_missing_clicks_and_excluded_clicks_are_distinguishable_at_zero(self):
+        for name in ("contact_click", "contact_click_view", "unknown_click"):
+            with self.assertRaises(HTTPException) as error:
+                funnel_service._insert_event(
+                    self._event(event_id=f"rejected-{name}", event=name, device_id="device-customer-0001")
+                )
+            self.assertEqual(error.exception.status_code, 422)
+        funnel_service._insert_event(
+            self._event(event_id="page-view-001", event="lp_view", device_id="device-customer-0001")
+        )
+        summary = funnel_service._query_summary("webai-bridge", 0, 4_000_000_000)
+        self.assertEqual(set(summary["events"]), {"lp_view"})
+        self.assertEqual(summary["derived"]["consult_click_rate_from_lp"], 0)
+        self.assertIn("coverage", summary["authority_note"])
+
+        owner = "device-owner-00000001"
+        funnel_service.add_exclusion(funnel_service.ExclusionRequest(device_id=owner), "Bearer test-audit-token")
+        funnel_service._insert_event(
+            self._event(event_id="owner-click-001", event="consult_click", device_id=owner)
+        )
+        excluded = funnel_service._query_summary("webai-bridge", 0, 4_000_000_000)
+        self.assertEqual(excluded["derived"], summary["derived"])
+        self.assertEqual(excluded["events"]["consult_click"]["total_events"], 1)
+        self.assertEqual(excluded["events"]["consult_click"]["audited_events"], 0)
+
     def test_extended_tracker_events_are_accepted(self):
         for index, event_name in enumerate(
             [
@@ -154,6 +198,7 @@ class FunnelTelemetryTests(unittest.TestCase):
                 "scroll_50",
                 "scroll_75",
                 "scroll_90",
+                "contact_complete",
             ],
             start=1,
         ):

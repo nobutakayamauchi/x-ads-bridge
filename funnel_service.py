@@ -36,6 +36,9 @@ ALLOWED_EVENTS = {
     "purchase_click",
     "consult_cta_view",
     "purchase_cta_view",
+    # Source-page navigation only. Keep these out of JOIN_KEY_EVENTS.
+    "next_product_click",
+    "next_product_click_view",
     "consult_checkout_start",
     "purchase_checkout_start",
     "consult_checkout_return",
@@ -280,7 +283,9 @@ def _query_summary(product: str, start_epoch: int, end_epoch: int) -> dict[str, 
         },
         "authority_note": (
             "Browser purchase completion is diagnostic only. Authoritative purchases must be "
-            "joined from Stripe/payment records by the audit layer."
+            "joined from Stripe/payment records by the audit layer. "
+            "Counts and rates use stored events only. Without verified tracking coverage, "
+            "zero recorded clicks do not establish zero activity. Clicks do not prove inquiries."
         ),
     }
 
