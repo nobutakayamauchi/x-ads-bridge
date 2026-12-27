@@ -125,6 +125,23 @@ Copy the anonymous device ID. Submit it through the owner-only `[funnel]` GitHub
 
 This keeps the operator's events in total/raw counts but removes them from audited counts used for ad decisions.
 
+## Interpreting catalog counts
+
+- Check coverage separately for each product, event and time window. Record the
+  deployed tracker and receiver versions and verify delivery and storage. A
+  healthy HTTPS endpoint, a queued beacon or a stored `lp_view` alone is insufficient.
+- Old `contact_click` and `contact_click_view` requests, and product navigation
+  before receiver support, can return 422 before insertion. Mark affected or
+  unverified windows as missing (N/A). Split windows at verified changes. Never
+  backfill from page views or compare a missing baseline with a measured rate.
+- In `/v1/summary`, an absent event key means no stored rows. A present key with
+  positive `total_events` and zero `audited_events` means all rows were excluded.
+  Both can yield zero in `derived`. Only report zero recorded clicks for a verified
+  window, and require a positive audited LP denominator for a click rate.
+- `consult_cta_view` and `consult_click` measure button exposure and clicks.
+  Check actual receipt separately. `next_product_click_view` and `next_product_click`
+  belong to the source product and do not establish arrival, inquiry or purchase.
+
 ## Acceptance
 
 1. Public `/funnel/health` returns `status=ok`.
